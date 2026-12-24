@@ -1,6 +1,9 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
-import { AlarmClock, CalendarDays, Check, ChevronLeft, ChevronRight, Circle, Clock3, Moon, Pause, Play, Plus, RotateCcw, Settings, Sparkles, Trash2, Volume2 } from "lucide-react";
-import { addAlarm, addTask, Alarm, deleteAlarm, deleteTask, getAlarms, getSetting, getTasks, setSetting, Task, toggleAlarm, toggleTaskStatus } from "../db";
+import { AlarmClock, CalendarDays, ChevronLeft, ChevronRight, Moon, Pause, Play, Plus, RotateCcw, Settings, Sparkles, Trash2, Volume2 } from "lucide-react";
+import { addAlarm, addSubtask, addTask, Alarm, deleteAlarm, deleteTask, getAlarms, getSetting, getTasks, reorderSubtasks, setSetting, Task, toggleAlarm, toggleTaskStatus, updateTask } from "../db";
+import CalendarGrid from "./CalendarGrid";
+import DateTimeField from "./DateTimeField";
+import TaskList from "./TaskList";
 
 type Page = "today" | "calendar" | "alarms" | "settings";
 const navItems: { id: Page; label: string; icon: typeof CalendarDays }[] = [
@@ -9,8 +12,6 @@ const navItems: { id: Page; label: string; icon: typeof CalendarDays }[] = [
   { id: "alarms", label: "Báo thức", icon: AlarmClock },
   { id: "settings", label: "Cài đặt", icon: Settings },
 ];
-const priorityName: Record<Task["priority"], string> = { high: "Cao", medium: "Vừa", low: "Thấp" };
-const priorityStyle: Record<Task["priority"], string> = { high: "bg-rose-50 text-rose-700 ring-rose-200", medium: "bg-amber-50 text-amber-700 ring-amber-200", low: "bg-teal-50 text-teal-700 ring-teal-200" };
 const pad = (n: number) => String(n).padStart(2, "0");
 const dateKey = (date: Date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 const asDate = (value: string | null) => value ? new Date(value.length === 16 ? `${value}:00` : value) : null;
@@ -29,10 +30,14 @@ export default function MainWindow() {
   const [secondsLeft, setSecondsLeft] = useState(25 * 60);
   const [isRunning, setIsRunning] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [view, setView] = useState<"week" | "month">("week");
+  const [view, setView] = useState<"day" | "week" | "month">("week");
   const [calendarDate, setCalendarDate] = useState(new Date());
   const [alarmForm, setAlarmForm] = useState(false);
   const [calendarAdd, setCalendarAdd] = useState(false);
+  const [editingTask, setEditingTask] = useState<Task | null>(null);
+  const [editTitle, setEditTitle] = useState("");
+  const [editDueAt, setEditDueAt] = useState("");
+  const [editPriority, setEditPriority] = useState<Task["priority"]>("medium");
   const [alarmLabel, setAlarmLabel] = useState("");
   const [alarmTime, setAlarmTime] = useState("07:00");
   const [alarmRepeat, setAlarmRepeat] = useState("daily");
@@ -70,6 +75,45 @@ export default function MainWindow() {
     setAlarmLabel(""); setAlarmForm(false); await refresh();
   }
 
+  function startEditing(task: Task) {
+    setEditingTask(task);
+    setEditTitle(task.title);
+    setEditDueAt(task.due_at?.slice(0, 16) ?? "");
+    setEditPriority(task.priority);
+  }
+
+  async function saveTaskEdit(event: FormEvent) {
+    event.preventDefault();
+    if (!editingTask || !editTitle.trim()) return;
+    await updateTask(editingTask.id, editTitle.trim(), editDueAt || null, editPriority);
+    setEditingTask(null);
+    await refresh();
+  }
+
+  async function moveTaskToDate(id: number, date: Date, hour?: number) {
+    const task = tasks.find((item) => item.id === id);
+    if (!task) return;
+    const oldTime = formatDue(task.due_at) || "09:00";
+    const time = hour === undefined ? oldTime : `${pad(hour)}:${oldTime.slice(3) || "00"}`;
+    await updateTask(task.id, task.title, `${dateKey(date)}T${time}`, task.priority);
+    await refresh();
+  }
+
+  function startCreatingAt(date: Date, hour: number) {
+    setTitle("");
+    setPriority("medium");
+    setDueAt(`${dateKey(date)}T${pad(hour)}:00`);
+    setCalendarAdd(true);
+    setView("day");
+  }
+
+  function navigateCalendar(direction: -1 | 1) {
+    const next = new Date(calendarDate);
+    if (view === "month") next.setMonth(next.getMonth() + direction);
+    else next.setDate(next.getDate() + direction * (view === "week" ? 7 : 1));
+    setCalendarDate(next);
+  }
+
   const todoCount = tasks.filter((task) => task.status === "todo").length;
   const minutes = pad(Math.floor(secondsLeft / 60));
   const seconds = pad(secondsLeft % 60);
@@ -84,8 +128,8 @@ export default function MainWindow() {
   }, [monthStart]);
   const calendarTitle = view === "week"
     ? `${pad(weekStart.getDate())} – ${pad(weekDays[6].getDate())} ${weekDays[6].toLocaleDateString("vi-VN", { month: "long", year: "numeric" })}`
-    : calendarDate.toLocaleDateString("vi-VN", { month: "long", year: "numeric" });
-  const eventsFor = (date: Date) => tasks.filter((task) => task.due_at && asDate(task.due_at) && dateKey(asDate(task.due_at)!) === dateKey(date));
+    : calendarDate.toLocaleDateString("vi-VN", view === "day" ? { weekday: "long", day: "numeric", month: "long", year: "numeric" } : { month: "long", year: "numeric" });
+  const eventsFor = (date: Date) => tasks.filter((task) => task.parent_id == null && task.due_at && asDate(task.due_at) && dateKey(asDate(task.due_at)!) === dateKey(date));
 
   return (
     <div className="h-screen min-h-[580px] bg-[#f8f8fb] text-slate-800 flex flex-col overflow-hidden">
@@ -108,21 +152,17 @@ export default function MainWindow() {
             </section>
             <form onSubmit={submitTask} className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
               <input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Nhập công việc mới..." aria-label="Tên công việc" className="min-w-[160px] flex-1 rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100" />
-              <input type="datetime-local" value={dueAt} onChange={(event) => setDueAt(event.target.value)} aria-label="Ngày và giờ" className="w-[190px] rounded-xl border border-slate-200 px-2 py-2.5 text-xs text-slate-600 outline-none focus:border-indigo-400" />
+              <DateTimeField compact value={dueAt} onChange={setDueAt} />
               <select value={priority} onChange={(event) => setPriority(event.target.value as Task["priority"])} aria-label="Mức ưu tiên" className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-600"><option value="high">Cao</option><option value="medium">Vừa</option><option value="low">Thấp</option></select>
               <button className="flex items-center gap-1.5 rounded-xl bg-indigo-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-800"><Plus size={16} />Thêm việc</button>
             </form>
-            {loading ? <div className="py-12 text-center text-sm text-slate-400">Đang tải công việc...</div> : tasks.length === 0 ? <div className="rounded-2xl border border-dashed border-slate-300 py-12 text-center text-sm text-slate-500">Chưa có công việc. Thêm việc đầu tiên ở phía trên nhé!</div> : <section className="space-y-2">{tasks.map((task) => <div key={task.id} className="group flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-3.5 py-3 shadow-sm transition hover:border-slate-300">
-              <button aria-label={task.status === "done" ? "Đánh dấu chưa xong" : "Đánh dấu hoàn thành"} onClick={async () => { await toggleTaskStatus(task.id, task.status); await refresh(); }} className={`shrink-0 ${task.status === "done" ? "text-emerald-500" : "text-slate-300 hover:text-indigo-600"}`}>{task.status === "done" ? <span className="grid h-5 w-5 place-items-center rounded-full bg-emerald-500 text-white"><Check size={13} /></span> : <Circle size={21} />}</button>
-              <div className="min-w-0 flex-1"><p className={`truncate text-sm font-medium ${task.status === "done" ? "text-slate-400 line-through" : "text-slate-800"}`}>{task.title}</p>{task.due_at && <p className="mt-1 flex items-center gap-1 text-xs text-slate-400"><Clock3 size={12} />{asDate(task.due_at)?.toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit" })} · {formatDue(task.due_at)}</p>}</div>
-              <span className={`rounded-full px-2.5 py-1 text-xs font-medium ring-1 ring-inset ${priorityStyle[task.priority]}`}>{priorityName[task.priority]}</span><button aria-label="Xóa công việc" onClick={async () => { await deleteTask(task.id); await refresh(); }} className="rounded-lg p-2 text-slate-300 opacity-0 transition hover:bg-rose-50 hover:text-rose-500 group-hover:opacity-100"><Trash2 size={16} /></button>
-            </div>)}</section>}
+            {loading ? <div className="py-12 text-center text-sm text-slate-400">Đang tải công việc...</div> : <TaskList tasks={tasks} onToggle={async (task) => { await toggleTaskStatus(task.id, task.status); await refresh(); }} onDelete={async (id) => { await deleteTask(id); await refresh(); }} onAddSubtask={async (parentId, childTitle) => { await addSubtask(parentId, childTitle); await refresh(); }} onReorderSubtasks={async (parentId, ids) => { await reorderSubtasks(parentId, ids); await refresh(); }} />}
           </div>}
 
-          {page === "calendar" && <div className="mx-auto max-w-5xl space-y-5"><div className="flex flex-wrap items-end justify-between gap-3"><div><h1 className="text-2xl font-bold tracking-tight">Lịch trình</h1><p className="mt-1 text-sm capitalize text-slate-500">{calendarTitle}</p></div><div className="flex items-center gap-2"><div className="flex rounded-xl bg-slate-100 p-1"><button onClick={() => setView("month")} className={`rounded-lg px-3 py-1.5 text-sm ${view === "month" ? "bg-white font-semibold shadow-sm" : "text-slate-500"}`}>Tháng</button><button onClick={() => setView("week")} className={`rounded-lg px-3 py-1.5 text-sm ${view === "week" ? "bg-white font-semibold shadow-sm" : "text-slate-500"}`}>Tuần</button></div><button onClick={() => { setCalendarAdd((open) => !open); setTitle(""); setDueAt(`${dateKey(calendarDate)}T09:00`); }} className="flex items-center gap-1 rounded-xl bg-indigo-700 px-3 py-2 text-sm font-semibold text-white"><Plus size={16} />Thêm lịch</button></div></div>
-            <div className="flex items-center justify-between"><div className="flex gap-1"><button aria-label="Khoảng trước" onClick={() => { const next = new Date(calendarDate); next.setDate(next.getDate() + (view === "week" ? -7 : -30)); setCalendarDate(next); }} className="rounded-lg border border-slate-200 bg-white p-2 hover:bg-slate-50"><ChevronLeft size={16} /></button><button aria-label="Khoảng sau" onClick={() => { const next = new Date(calendarDate); next.setDate(next.getDate() + (view === "week" ? 7 : 30)); setCalendarDate(next); }} className="rounded-lg border border-slate-200 bg-white p-2 hover:bg-slate-50"><ChevronRight size={16} /></button><button onClick={() => setCalendarDate(new Date())} className="ml-1 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-600">Hôm nay</button></div></div>
-            {calendarAdd && <form onSubmit={submitTask} className="flex flex-wrap items-center gap-2 rounded-2xl border border-indigo-100 bg-white p-3 shadow-sm"><input autoFocus value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Tên lịch hẹn..." className="min-w-[180px] flex-1 rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-indigo-400" /><input type="datetime-local" value={dueAt} onChange={(event) => setDueAt(event.target.value)} className="rounded-xl border border-slate-200 px-2 py-2.5 text-xs text-slate-600" /><select value={priority} onChange={(event) => setPriority(event.target.value as Task["priority"])} className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-600"><option value="high">Cao</option><option value="medium">Vừa</option><option value="low">Thấp</option></select><button className="rounded-xl bg-indigo-700 px-4 py-2.5 text-sm font-semibold text-white">Lưu lịch</button></form>}
-            {view === "week" ? <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><div className="grid grid-cols-7 border-b border-slate-200">{weekDays.map((date, index) => <div key={dateKey(date)} className={`border-r border-slate-100 px-2 py-3 text-center last:border-r-0 ${dateKey(date) === dateKey(new Date()) ? "bg-indigo-50/60" : ""}`}><div className="text-xs text-slate-500">{["Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7", "Chủ Nhật"][index]}</div><div className={`mx-auto mt-1 grid h-7 w-7 place-items-center rounded-lg text-sm font-semibold ${dateKey(date) === dateKey(new Date()) ? "bg-indigo-700 text-white" : "text-slate-700"}`}>{date.getDate()}</div></div>)}</div><div className="grid min-h-[400px] grid-cols-7">{weekDays.map((date) => <div key={dateKey(date)} className={`min-h-[400px] border-r border-slate-100 p-2 last:border-r-0 ${dateKey(date) === dateKey(new Date()) ? "bg-indigo-50/20" : ""}`}><div className="space-y-2">{eventsFor(date).map((task) => <div key={task.id} className={`rounded-lg border-l-[3px] px-2 py-1.5 text-xs ${task.status === "done" ? "border-emerald-400 bg-emerald-50 text-emerald-800" : task.priority === "high" ? "border-rose-400 bg-rose-50 text-rose-800" : task.priority === "medium" ? "border-amber-400 bg-amber-50 text-amber-800" : "border-indigo-400 bg-indigo-50 text-indigo-800"}`}><div className="font-semibold">{formatDue(task.due_at)}</div><div className="mt-0.5 line-clamp-3">{task.title}</div></div>)}</div></div>)}</div></div> : <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><div className="grid grid-cols-7 border-b border-slate-200">{["Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7", "Chủ Nhật"].map((name) => <div key={name} className="p-3 text-center text-xs font-medium text-slate-500">{name}</div>)}</div><div className="grid grid-cols-7">{monthCells.map((date) => <div key={dateKey(date)} className={`min-h-[100px] border-b border-r border-slate-100 p-2 ${date.getMonth() !== calendarDate.getMonth() ? "bg-slate-50/70 text-slate-300" : ""}`}><div className={`mb-1 grid h-6 w-6 place-items-center rounded-full text-xs ${dateKey(date) === dateKey(new Date()) ? "bg-indigo-700 font-semibold text-white" : ""}`}>{date.getDate()}</div>{eventsFor(date).slice(0, 2).map((task) => <div key={task.id} title={task.title} className="mb-1 truncate rounded bg-indigo-50 px-1.5 py-1 text-[10px] text-indigo-700">{formatDue(task.due_at)} {task.title}</div>)}</div>)}</div></div>}
+          {page === "calendar" && <div className="mx-auto max-w-5xl space-y-5"><div className="flex flex-wrap items-end justify-between gap-3"><div><h1 className="text-2xl font-bold tracking-tight">Lịch trình</h1><p className="mt-1 text-sm capitalize text-slate-500">{calendarTitle}</p></div><div className="flex items-center gap-2"><div className="flex rounded-xl bg-slate-100 p-1"><button onClick={() => setView("month")} className={`rounded-lg px-3 py-1.5 text-sm ${view === "month" ? "bg-white font-semibold shadow-sm" : "text-slate-500"}`}>Tháng</button><button onClick={() => setView("week")} className={`rounded-lg px-3 py-1.5 text-sm ${view === "week" ? "bg-white font-semibold shadow-sm" : "text-slate-500"}`}>Tuần</button><button onClick={() => setView("day")} className={`rounded-lg px-3 py-1.5 text-sm ${view === "day" ? "bg-white font-semibold shadow-sm" : "text-slate-500"}`}>Ngày</button></div><button onClick={() => { setCalendarAdd((open) => !open); setTitle(""); setDueAt(`${dateKey(calendarDate)}T09:00`); }} className="flex items-center gap-1 rounded-xl bg-indigo-700 px-3 py-2 text-sm font-semibold text-white"><Plus size={16} />Thêm lịch</button></div></div>
+            <div className="flex items-center justify-between"><div className="flex gap-1"><button aria-label="Khoảng trước" onClick={() => navigateCalendar(-1)} className="rounded-lg border border-slate-200 bg-white p-2 hover:bg-slate-50"><ChevronLeft size={16} /></button><button aria-label="Khoảng sau" onClick={() => navigateCalendar(1)} className="rounded-lg border border-slate-200 bg-white p-2 hover:bg-slate-50"><ChevronRight size={16} /></button><button onClick={() => setCalendarDate(new Date())} className="ml-1 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-600">Hôm nay</button></div></div>
+            {calendarAdd && <form onSubmit={submitTask} className="flex flex-wrap items-center gap-2 rounded-2xl border border-indigo-100 bg-white p-3 shadow-sm"><input autoFocus value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Tên lịch hẹn..." className="min-w-[180px] flex-1 rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-indigo-400" /><DateTimeField compact value={dueAt} onChange={setDueAt} /><select value={priority} onChange={(event) => setPriority(event.target.value as Task["priority"])} className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-600"><option value="high">Cao</option><option value="medium">Vừa</option><option value="low">Thấp</option></select><button className="rounded-xl bg-indigo-700 px-4 py-2.5 text-sm font-semibold text-white">Lưu lịch</button></form>}
+            <CalendarGrid view={view} weekDays={weekDays} monthDays={monthCells} calendarDate={calendarDate} eventsFor={eventsFor} onEdit={startEditing} onMove={moveTaskToDate} onSelectDate={(date) => { setCalendarDate(date); setView("day"); }} onCreateAt={startCreatingAt} />
           </div>}
 
           {page === "alarms" && <div className="mx-auto max-w-4xl space-y-5"><div className="flex items-end justify-between"><div><h1 className="text-2xl font-bold tracking-tight">Báo thức</h1><p className="mt-1 text-sm text-slate-500">{alarms.filter((alarm) => alarm.is_active).length} báo thức đang bật</p></div><button onClick={() => setAlarmForm((open) => !open)} className="flex items-center gap-1.5 rounded-xl bg-indigo-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-800"><Plus size={16} />Thêm báo thức</button></div>
@@ -132,6 +172,7 @@ export default function MainWindow() {
 
           {page === "settings" && <div className="mx-auto max-w-3xl space-y-5"><div><h1 className="text-2xl font-bold tracking-tight">Cài đặt</h1><p className="mt-1 text-sm text-slate-500">Tùy chỉnh trải nghiệm MeoBeoCalendar</p></div><section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><div className="border-b border-slate-100 px-5 py-4"><h2 className="font-semibold">Tùy chọn chung</h2></div><SettingRow icon={Moon} title="Không làm phiền" description="Tạm ngưng các lời nhắc trong khi bạn cần tập trung" checked={dnd} onChange={async (value) => { setDnd(value); await setSetting("dnd_mode", value ? "1" : "0"); }} /><SettingRow icon={Volume2} title="Tắt tiếng Chibi" description="Không phát âm thanh khi Chibi nhắc việc" checked={chibiMuted} onChange={async (value) => { setChibiMuted(value); await setSetting("chibi_muted", value ? "1" : "0"); }} /></section><section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><h2 className="font-semibold">Dữ liệu</h2><p className="mt-1 text-sm text-slate-500">Công việc, báo thức và tùy chọn được lưu cục bộ trên thiết bị này.</p></section></div>}
         </main>
+        {editingTask && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/30 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setEditingTask(null); }}><form onSubmit={saveTaskEdit} className="w-full max-w-md space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl"><div><h2 className="text-lg font-bold">Chỉnh sửa lịch / việc</h2><p className="mt-1 text-sm text-slate-500">Cập nhật nội dung hoặc ngày giờ.</p></div><label className="block text-sm font-medium text-slate-600">Tên<input autoFocus required value={editTitle} onChange={(event) => setEditTitle(event.target.value)} className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm text-slate-800 outline-none focus:border-indigo-400" /></label><div className="space-y-1.5"><span className="block text-sm font-medium text-slate-600">Ngày và giờ</span><DateTimeField value={editDueAt} onChange={setEditDueAt} /></div><label className="block text-sm font-medium text-slate-600">Mức ưu tiên<select value={editPriority} onChange={(event) => setEditPriority(event.target.value as Task["priority"])} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800"><option value="high">Cao</option><option value="medium">Vừa</option><option value="low">Thấp</option></select></label><div className="flex justify-end gap-2 pt-1"><button type="button" onClick={() => setEditingTask(null)} className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50">Hủy</button><button className="rounded-xl bg-indigo-700 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-800">Lưu thay đổi</button></div></form></div>}
       </div>
     </div>
   );
