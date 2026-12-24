@@ -5,6 +5,7 @@ import type { Task } from "../db";
 
 interface TaskListProps {
   tasks: Task[];
+  selectedDate: Date;
   onToggle: (task: Task) => void | Promise<void>;
   onDelete: (id: number) => void | Promise<void>;
   onAddSubtask: (parentId: number, title: string) => void | Promise<void>;
@@ -13,8 +14,9 @@ interface TaskListProps {
 
 const priorityName: Record<Task["priority"], string> = { high: "Cao", medium: "Vừa", low: "Thấp" };
 const priorityStyle: Record<Task["priority"], string> = { high: "bg-rose-50 text-rose-700 ring-rose-200", medium: "bg-amber-50 text-amber-700 ring-amber-200", low: "bg-teal-50 text-teal-700 ring-teal-200" };
+const localDateKey = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 
-export default function TaskList({ tasks, onToggle, onDelete, onAddSubtask, onReorderSubtasks }: TaskListProps) {
+export default function TaskList({ tasks, selectedDate, onToggle, onDelete, onAddSubtask, onReorderSubtasks }: TaskListProps) {
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const [draft, setDraft] = useState("");
   const [draggingId, setDraggingId] = useState<number | null>(null);
@@ -33,6 +35,9 @@ export default function TaskList({ tasks, onToggle, onDelete, onAddSubtask, onRe
     if (!b.due_at) return -1;
     return a.due_at.localeCompare(b.due_at) || b.id - a.id;
   });
+  const selectedDateKey = localDateKey(selectedDate);
+  const groupLabel = selectedDateKey === localDateKey(new Date()) ? "Hôm nay" : selectedDate.toLocaleDateString("vi-VN", { weekday: "long", day: "numeric", month: "long" });
+  const groups = parents.length > 0 ? [{ key: "selected-day", label: groupLabel, tasks: parents }] : [];
 
   async function submitSubtask(event: FormEvent, parentId: number) {
     event.preventDefault();
@@ -91,7 +96,7 @@ export default function TaskList({ tasks, onToggle, onDelete, onAddSubtask, onRe
     setOverId(null);
   }
 
-  if (allParents.length === 0) return <p className="rounded-2xl border border-dashed border-slate-300 py-12 text-center text-sm text-slate-500">Chưa có công việc. Thêm việc đầu tiên ở phía trên nhé!</p>
+  if (allParents.length === 0) return <p className="rounded-2xl border border-dashed border-slate-300 py-12 text-center text-sm text-slate-500">Ngày này chưa có task nào.</p>
 
   return <section className="space-y-2">
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 shadow-sm">
@@ -102,7 +107,7 @@ export default function TaskList({ tasks, onToggle, onDelete, onAddSubtask, onRe
         <label className="flex items-center gap-1.5 text-xs text-slate-500">Sắp xếp<select aria-label="Sắp xếp task" value={sortBy} onChange={(event) => setSortBy(event.target.value as typeof sortBy)} className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-700"><option value="time">Theo thời gian</option><option value="priority">Ưu tiên cao trước</option><option value="status">Chưa xong trước</option></select></label>
       </div>
     </div>
-    {parents.length === 0 ? <p className="rounded-xl border border-dashed border-slate-300 py-8 text-center text-sm text-slate-500">Không có task phù hợp với bộ lọc.</p> : parents.map((task) => {
+    {parents.length === 0 ? <p className="rounded-xl border border-dashed border-slate-300 py-8 text-center text-sm text-slate-500">Không có task phù hợp với bộ lọc.</p> : groups.map((group) => <div key={group.key} className="space-y-2"><h3 className="px-1 pt-2 text-xs font-semibold uppercase tracking-wide text-slate-500">{group.label}<span className="ml-2 font-normal normal-case">{group.tasks.length}</span></h3>{group.tasks.map((task) => {
     const children = tasks.filter((item) => item.parent_id === task.id).sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
     const expanded = expandedId === task.id;
     const doneCount = children.filter((child) => child.status === "done").length;
@@ -123,7 +128,7 @@ export default function TaskList({ tasks, onToggle, onDelete, onAddSubtask, onRe
         <form onSubmit={(event) => void submitSubtask(event, task.id)} className="flex gap-2"><input value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="Thêm task phụ..." aria-label={`Thêm task phụ cho ${task.title}`} className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100" /><button className="flex shrink-0 items-center gap-1.5 rounded-lg bg-indigo-700 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-800"><ListPlus size={15} />Thêm task phụ</button></form>
       </div>}
     </div>;
-  })}</section>;
+  })}</div>)}</section>;
 }
 
 function SubtaskRow({ task, parentId, dragging, highlighted, onToggle, onDelete, onPointerDown, onPointerMove, onPointerUp, onPointerCancel }: {

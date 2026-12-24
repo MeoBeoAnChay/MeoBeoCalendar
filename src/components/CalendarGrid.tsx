@@ -1,4 +1,5 @@
 import type { DragEvent } from "react";
+import { Check, X } from "lucide-react";
 import type { Task } from "../db";
 
 interface CalendarGridProps {
@@ -30,15 +31,21 @@ export default function CalendarGrid({ view, weekDays, monthDays, calendarDate, 
   }
 
   function taskCard(task: Task, compact = false) {
+    const overdue = task.status === "todo" && !!task.due_at && task.due_at.slice(0, 10) < today;
     const color = task.status === "done"
       ? "border-emerald-400 bg-emerald-50 text-emerald-800"
+      : overdue
+        ? "border-rose-500 bg-rose-50 text-rose-800"
       : task.priority === "high"
         ? "border-rose-400 bg-rose-50 text-rose-800"
         : task.priority === "medium"
           ? "border-amber-400 bg-amber-50 text-amber-800"
           : "border-indigo-400 bg-indigo-50 text-indigo-800";
+    const marker = task.status === "done"
+      ? <span className="inline-grid h-3.5 w-3.5 shrink-0 place-items-center rounded-full bg-emerald-500 text-white"><Check size={10} /></span>
+      : overdue ? <span className="inline-grid h-3.5 w-3.5 shrink-0 place-items-center rounded-full bg-rose-500 text-white"><X size={10} /></span> : null;
     return <button key={task.id} type="button" draggable onDragStart={(event) => event.dataTransfer.setData("text/task-id", String(task.id))} onClick={(event) => { event.stopPropagation(); onEdit(task); }} title={`${task.title} · bấm để chỉnh sửa, kéo để đổi ngày`} className={`block w-full truncate rounded-md border-l-[3px] text-left hover:brightness-[0.98] focus:outline-none focus:ring-2 focus:ring-indigo-300 ${color} ${compact ? "mb-1 px-1.5 py-1 text-[10px]" : "rounded-lg px-2 py-1.5 text-xs"}`}>
-      {compact ? `${timeOf(task.due_at)} ${task.title}` : <><span className="font-semibold">{timeOf(task.due_at)}</span><span className="mt-0.5 block line-clamp-3">{task.title}</span></>}
+      {compact ? <span className="flex items-center gap-1">{marker}<span className="truncate">{timeOf(task.due_at)} {task.title}</span></span> : <><span className="flex items-center gap-1.5 font-semibold">{marker}{timeOf(task.due_at)}</span><span className="mt-0.5 block line-clamp-3">{task.title}</span></>}
     </button>;
   }
 
@@ -57,8 +64,10 @@ export default function CalendarGrid({ view, weekDays, monthDays, calendarDate, 
         {dayRows.map(({ hour, height }) => <div key={hour} className="contents"><div className="relative border-r border-slate-200 pr-2 text-right text-[11px] text-slate-500" style={{ height }}><span className="relative -top-2">{String(hour).padStart(2, "0")}:00</span></div><button type="button" aria-label={`Thêm lịch lúc ${String(hour).padStart(2, "0")}:00`} onClick={() => onCreateAt(calendarDate, hour)} onDragOver={(event) => event.preventDefault()} onDrop={(event) => dropOnDate(event, calendarDate, hour)} className="border-b border-r border-slate-100 text-left hover:bg-indigo-50/40" style={{ height }} /></div>)}
         {dayRows.flatMap(({ hour, top, tasks }) => tasks.map((task, index) => {
           const time = timeOf(task.due_at) || "09:00";
-          const color = task.status === "done" ? "border-emerald-500 bg-emerald-50 text-emerald-900" : task.priority === "high" ? "border-rose-500 bg-rose-50 text-rose-900" : task.priority === "medium" ? "border-amber-500 bg-amber-50 text-amber-900" : "border-indigo-500 bg-indigo-50 text-indigo-900";
-          return <button key={task.id} type="button" draggable onDragStart={(event) => event.dataTransfer.setData("text/task-id", String(task.id))} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.stopPropagation(); dropOnDate(event, calendarDate, hour); }} onClick={() => onEdit(task)} className={`absolute left-[72px] right-3 z-10 h-[30px] overflow-hidden rounded-lg border-l-4 px-3 py-1 text-left text-xs shadow-sm hover:brightness-[0.98] ${color}`} style={{ top: top + index * 32 }} title={`${time} · ${task.title} · bấm để chỉnh sửa, kéo để đổi giờ`}><span className="font-semibold">{time} · {task.title}</span></button>;
+          const overdue = task.status === "todo" && !!task.due_at && task.due_at.slice(0, 10) < today;
+          const color = task.status === "done" ? "border-emerald-500 bg-emerald-50 text-emerald-900" : overdue || task.priority === "high" ? "border-rose-500 bg-rose-50 text-rose-900" : task.priority === "medium" ? "border-amber-500 bg-amber-50 text-amber-900" : "border-indigo-500 bg-indigo-50 text-indigo-900";
+          const marker = task.status === "done" ? <span className="inline-grid h-3.5 w-3.5 shrink-0 place-items-center rounded-full bg-emerald-500 text-white"><Check size={10} /></span> : overdue ? <span className="inline-grid h-3.5 w-3.5 shrink-0 place-items-center rounded-full bg-rose-500 text-white"><X size={10} /></span> : null;
+          return <button key={task.id} type="button" draggable onDragStart={(event) => event.dataTransfer.setData("text/task-id", String(task.id))} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.stopPropagation(); dropOnDate(event, calendarDate, hour); }} onClick={() => onEdit(task)} className={`absolute left-[72px] right-3 z-10 h-[30px] overflow-hidden rounded-lg border-l-4 px-3 py-1 text-left text-xs shadow-sm hover:brightness-[0.98] ${color}`} style={{ top: top + index * 32 }} title={`${time} · ${task.title} · bấm để chỉnh sửa, kéo để đổi giờ`}><span className="flex items-center gap-1.5 font-semibold">{marker}{time} · {task.title}</span></button>;
         }))}
       </div></div>
     </div>;

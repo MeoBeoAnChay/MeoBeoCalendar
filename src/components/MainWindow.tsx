@@ -25,10 +25,11 @@ const formatDue = (value: string | null) => {
 
 export default function MainWindow() {
   const [page, setPage] = useState<Page>("today");
+  const [selectedDay, setSelectedDay] = useState(() => new Date());
   const [tasks, setTasks] = useState<Task[]>([]);
   const [alarms, setAlarms] = useState<Alarm[]>([]);
   const [title, setTitle] = useState("");
-  const [dueAt, setDueAt] = useState("");
+  const [dueAt, setDueAt] = useState(() => `${dateKey(new Date())}T09:00`);
   const [priority, setPriority] = useState<Task["priority"]>("medium");
   const [secondsLeft, setSecondsLeft] = useState(25 * 60);
   const [isRunning, setIsRunning] = useState(false);
@@ -75,7 +76,7 @@ export default function MainWindow() {
     event.preventDefault();
     if (!title.trim()) return;
     await addTask(title.trim(), dueAt || null, 25, priority);
-    setTitle(""); setDueAt(""); setPriority("medium"); setCalendarAdd(false); await refresh();
+    setTitle(""); setDueAt(`${dateKey(selectedDay)}T09:00`); setPriority("medium"); setCalendarAdd(false); await refresh();
   }
   async function submitAlarm(event: FormEvent) {
     event.preventDefault();
@@ -123,6 +124,17 @@ export default function MainWindow() {
     setCalendarDate(next);
   }
 
+  function chooseSelectedDay(date: Date) {
+    setSelectedDay(date);
+    setDueAt((current) => `${dateKey(date)}T${current.slice(11, 16) || "09:00"}`);
+  }
+
+  function navigateSelectedDay(direction: -1 | 1) {
+    const next = new Date(selectedDay);
+    next.setDate(next.getDate() + direction);
+    chooseSelectedDay(next);
+  }
+
   const todoCount = tasks.filter((task) => task.status === "todo").length;
   const minutes = pad(Math.floor(secondsLeft / 60));
   const seconds = pad(secondsLeft % 60);
@@ -139,6 +151,9 @@ export default function MainWindow() {
     ? `${pad(weekStart.getDate())} – ${pad(weekDays[6].getDate())} ${weekDays[6].toLocaleDateString("vi-VN", { month: "long", year: "numeric" })}`
     : calendarDate.toLocaleDateString("vi-VN", view === "day" ? { weekday: "long", day: "numeric", month: "long", year: "numeric" } : { month: "long", year: "numeric" });
   const eventsFor = (date: Date) => tasks.filter((task) => task.parent_id == null && task.due_at && asDate(task.due_at) && dateKey(asDate(task.due_at)!) === dateKey(date));
+  const selectedDayKey = dateKey(selectedDay);
+  const selectedParentIds = new Set(tasks.filter((task) => task.parent_id == null && task.due_at?.slice(0, 10) === selectedDayKey).map((task) => task.id));
+  const selectedDayTasks = tasks.filter((task) => task.parent_id == null ? selectedParentIds.has(task.id) : selectedParentIds.has(task.parent_id));
   useReminderScheduler(tasks, alarms, dnd, notificationPermission === "granted");
 
   async function enableNotifications() {
@@ -160,7 +175,7 @@ export default function MainWindow() {
         <aside className="w-[220px] shrink-0 border-r border-slate-200 bg-white px-4 py-5">
           <div className="mb-5 flex items-center gap-3 px-2"><span className="grid h-11 w-11 place-items-center rounded-2xl bg-indigo-50 text-2xl">🐱</span><div><div className="font-bold tracking-tight">MeoBeoCalendar</div><div className="mt-1 text-xs text-slate-500">Còn {todoCount} việc</div></div></div>
           <div className="mb-3 border-t border-slate-100" />
-          <nav className="space-y-1">{navItems.map(({ id, label, icon: Icon }) => <button key={id} onClick={() => setPage(id)} className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium transition ${page === id ? "bg-indigo-50 text-indigo-700" : "text-slate-600 hover:bg-slate-50"}`}><Icon size={18} strokeWidth={1.8} />{label}</button>)}</nav>
+          <nav className="space-y-1">{navItems.map(({ id, label, icon: Icon }) => <button key={id} onClick={() => { if (id === "today") { const today = new Date(); setSelectedDay(today); setDueAt(`${dateKey(today)}T09:00`); } setPage(id); }} className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium transition ${page === id ? "bg-indigo-50 text-indigo-700" : "text-slate-600 hover:bg-slate-50"}`}><Icon size={18} strokeWidth={1.8} />{label}</button>)}</nav>
           <div className="mt-auto" />
         </aside>
         <main className="min-w-0 flex-1 overflow-y-auto px-7 py-6">
@@ -169,13 +184,17 @@ export default function MainWindow() {
               <div><div className="mb-2 inline-flex rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold tracking-wide text-slate-500">TẬP TRUNG · POMODORO</div><div className="font-mono text-[42px] font-bold leading-none tracking-tight text-slate-900">{minutes}:{seconds}</div></div>
               <div className="flex gap-2"><button onClick={() => setIsRunning((running) => !running)} className="flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700">{isRunning ? <Pause size={16} /> : <Play size={16} fill="currentColor" />}{isRunning ? "Tạm dừng" : "Bắt đầu"}</button><button aria-label="Đặt lại Pomodoro" onClick={() => { setIsRunning(false); setSecondsLeft(25 * 60); }} className="rounded-xl border border-slate-200 p-2.5 text-slate-600 hover:bg-slate-50"><RotateCcw size={17} /></button></div>
             </section>
+            <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+              <div><h2 className="text-sm font-semibold capitalize text-slate-800">{selectedDayKey === dateKey(new Date()) ? "Hôm nay" : selectedDay.toLocaleDateString("vi-VN", { weekday: "long" })}</h2><p className="mt-0.5 text-xs capitalize text-slate-500">{selectedDay.toLocaleDateString("vi-VN", { day: "numeric", month: "long", year: "numeric" })}</p></div>
+              <div className="flex items-center gap-2"><button type="button" aria-label="Ngày trước" onClick={() => navigateSelectedDay(-1)} className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-50"><ChevronLeft size={16} /></button><label className="flex h-9 items-center gap-2 rounded-lg border border-slate-200 px-2 text-xs text-slate-600"><CalendarDays size={15} /><input type="date" aria-label="Chọn ngày hiển thị" value={selectedDayKey} onChange={(event) => { if (event.target.value) chooseSelectedDay(new Date(`${event.target.value}T12:00:00`)); }} className="bg-transparent outline-none" /></label><button type="button" aria-label="Ngày sau" onClick={() => navigateSelectedDay(1)} className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-50"><ChevronRight size={16} /></button><button type="button" onClick={() => { const today = new Date(); chooseSelectedDay(today); }} className="rounded-lg bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100">Hôm nay</button></div>
+            </section>
             <form onSubmit={submitTask} className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
               <input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Nhập công việc mới..." aria-label="Tên công việc" className="min-w-[160px] flex-1 rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100" />
               <DateTimeField compact value={dueAt} onChange={setDueAt} />
               <select value={priority} onChange={(event) => setPriority(event.target.value as Task["priority"])} aria-label="Mức ưu tiên" className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-600"><option value="high">Cao</option><option value="medium">Vừa</option><option value="low">Thấp</option></select>
               <button className="flex items-center gap-1.5 rounded-xl bg-indigo-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-800"><Plus size={16} />Thêm việc</button>
             </form>
-            {loading ? <div className="py-12 text-center text-sm text-slate-400">Đang tải công việc...</div> : <TaskList tasks={tasks} onToggle={async (task) => { await toggleTaskStatus(task.id, task.status); await refresh(); }} onDelete={async (id) => { await deleteTask(id); await refresh(); }} onAddSubtask={async (parentId, childTitle) => { await addSubtask(parentId, childTitle); await refresh(); }} onReorderSubtasks={async (parentId, ids) => { await reorderSubtasks(parentId, ids); await refresh(); }} />}
+            {loading ? <div className="py-12 text-center text-sm text-slate-400">Đang tải công việc...</div> : <TaskList tasks={selectedDayTasks} selectedDate={selectedDay} onToggle={async (task) => { await toggleTaskStatus(task.id, task.status); await refresh(); }} onDelete={async (id) => { await deleteTask(id); await refresh(); }} onAddSubtask={async (parentId, childTitle) => { await addSubtask(parentId, childTitle); await refresh(); }} onReorderSubtasks={async (parentId, ids) => { await reorderSubtasks(parentId, ids); await refresh(); }} />}
           </div>}
 
           {page === "calendar" && <div className="mx-auto max-w-5xl space-y-5"><div className="flex flex-wrap items-end justify-between gap-3"><div><h1 className="text-2xl font-bold tracking-tight">Lịch trình</h1><p className="mt-1 text-sm capitalize text-slate-500">{calendarTitle}</p></div><div className="flex items-center gap-2"><div className="flex rounded-xl bg-slate-100 p-1"><button onClick={() => setView("month")} className={`rounded-lg px-3 py-1.5 text-sm ${view === "month" ? "bg-white font-semibold shadow-sm" : "text-slate-500"}`}>Tháng</button><button onClick={() => setView("week")} className={`rounded-lg px-3 py-1.5 text-sm ${view === "week" ? "bg-white font-semibold shadow-sm" : "text-slate-500"}`}>Tuần</button><button onClick={() => setView("day")} className={`rounded-lg px-3 py-1.5 text-sm ${view === "day" ? "bg-white font-semibold shadow-sm" : "text-slate-500"}`}>Ngày</button></div><button onClick={() => { setCalendarAdd((open) => !open); setTitle(""); setDueAt(`${dateKey(calendarDate)}T09:00`); }} className="flex items-center gap-1 rounded-xl bg-indigo-700 px-3 py-2 text-sm font-semibold text-white"><Plus size={16} />Thêm lịch</button></div></div>
