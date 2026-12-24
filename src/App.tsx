@@ -15,46 +15,10 @@ export default function App() {
   }, [isChibi]);
 
   if (isChibi) {
-    return (
-      <div
-        data-tauri-drag-region
-        style={{
-          width: "100vw",
-          height: "100vh",
-          background: "transparent",
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          justifyContent: "center",
-          cursor: "grab",
-          userSelect: "none",
-        }}
-      >
-        <div
-          data-tauri-drag-region
-          style={{
-            fontSize: "72px",
-            filter: "drop-shadow(0 8px 16px rgba(0,0,0,0.25))",
-          }}
-        >
-          🐱
-        </div>
-        <div
-          data-tauri-drag-region
-          style={{
-            background: "white",
-            padding: "4px 12px",
-            borderRadius: "999px",
-            fontSize: "13px",
-            fontWeight: 600,
-            boxShadow: "0 4px 12px rgba(0,0,0,0.15)",
-            marginTop: "4px",
-          }}
-        >
-          MeoBeo sẵn sàng!
-        </div>
-      </div>
-    );
+    return <div data-tauri-drag-region className="flex h-screen w-screen select-none flex-col items-center justify-center bg-transparent" style={{ cursor: "grab" }}>
+      <div data-tauri-drag-region className="text-[72px] drop-shadow-[0_8px_16px_rgba(0,0,0,0.25)]">🐱</div>
+      <div data-tauri-drag-region className="mt-1 rounded-full bg-white px-3 py-1 text-[13px] font-semibold shadow-lg">MeoBeo sẵn sàng!</div>
+    </div>;
   }
 
   return <MainWindow />;
