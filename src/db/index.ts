@@ -62,7 +62,7 @@ async function runMigrations(db: Database) {
 
 export async function getTasks(): Promise<Task[]> {
   const db = await getDb();
-  return db.select<Task[]>("SELECT * FROM tasks ORDER BY status ASC, due_at IS NULL, due_at ASC, id DESC");
+  return db.select<Task[]>("SELECT * FROM tasks ORDER BY due_at IS NULL ASC, due_at ASC, id DESC");
 }
 
 export async function addTask(title: string, dueAt: string | null = null, durationMin = 25, priority: Task["priority"] = "medium") {

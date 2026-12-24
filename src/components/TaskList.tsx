@@ -20,7 +20,19 @@ export default function TaskList({ tasks, onToggle, onDelete, onAddSubtask, onRe
   const [draggingId, setDraggingId] = useState<number | null>(null);
   const [overId, setOverId] = useState<number | null>(null);
   const pointerDrag = useRef<{ id: number; parentId: number; pointerId: number; startY: number; active: boolean; targetId: number | null; insertAfter: boolean } | null>(null);
-  const parents = tasks.filter((task) => task.parent_id == null);
+  const [statusFilter, setStatusFilter] = useState<"all" | Task["status"]>("all");
+  const [priorityFilter, setPriorityFilter] = useState<"all" | Task["priority"]>("all");
+  const [sortBy, setSortBy] = useState<"time" | "priority" | "status">("time");
+  const allParents = tasks.filter((task) => task.parent_id == null);
+  const priorityRank: Record<Task["priority"], number> = { high: 0, medium: 1, low: 2 };
+  const parents = allParents.filter((task) => (statusFilter === "all" || task.status === statusFilter) && (priorityFilter === "all" || task.priority === priorityFilter)).sort((a, b) => {
+    if (sortBy === "priority") return priorityRank[a.priority] - priorityRank[b.priority] || (a.due_at ?? "9999").localeCompare(b.due_at ?? "9999") || b.id - a.id;
+    if (sortBy === "status") return (a.status === b.status ? 0 : a.status === "todo" ? -1 : 1) || (a.due_at ?? "9999").localeCompare(b.due_at ?? "9999") || b.id - a.id;
+    if (!a.due_at && !b.due_at) return b.id - a.id;
+    if (!a.due_at) return 1;
+    if (!b.due_at) return -1;
+    return a.due_at.localeCompare(b.due_at) || b.id - a.id;
+  });
 
   async function submitSubtask(event: FormEvent, parentId: number) {
     event.preventDefault();
@@ -79,9 +91,18 @@ export default function TaskList({ tasks, onToggle, onDelete, onAddSubtask, onRe
     setOverId(null);
   }
 
-  if (parents.length === 0) return <p className="rounded-2xl border border-dashed border-slate-300 py-12 text-center text-sm text-slate-500">Chưa có công việc. Thêm việc đầu tiên ở phía trên nhé!</p>;
+  if (allParents.length === 0) return <p className="rounded-2xl border border-dashed border-slate-300 py-12 text-center text-sm text-slate-500">Chưa có công việc. Thêm việc đầu tiên ở phía trên nhé!</p>
 
-  return <section className="space-y-2">{parents.map((task) => {
+  return <section className="space-y-2">
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 shadow-sm">
+      <span className="px-1 text-xs font-medium text-slate-500">{parents.length}/{allParents.length} task</span>
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="flex items-center gap-1.5 text-xs text-slate-500">Trạng thái<select aria-label="Lọc theo trạng thái" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as typeof statusFilter)} className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-700"><option value="all">Tất cả</option><option value="todo">Chưa xong</option><option value="done">Đã xong</option></select></label>
+        <label className="flex items-center gap-1.5 text-xs text-slate-500">Ưu tiên<select aria-label="Lọc theo mức ưu tiên" value={priorityFilter} onChange={(event) => setPriorityFilter(event.target.value as typeof priorityFilter)} className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-700"><option value="all">Tất cả</option><option value="high">Cao</option><option value="medium">Vừa</option><option value="low">Thấp</option></select></label>
+        <label className="flex items-center gap-1.5 text-xs text-slate-500">Sắp xếp<select aria-label="Sắp xếp task" value={sortBy} onChange={(event) => setSortBy(event.target.value as typeof sortBy)} className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-700"><option value="time">Theo thời gian</option><option value="priority">Ưu tiên cao trước</option><option value="status">Chưa xong trước</option></select></label>
+      </div>
+    </div>
+    {parents.length === 0 ? <p className="rounded-xl border border-dashed border-slate-300 py-8 text-center text-sm text-slate-500">Không có task phù hợp với bộ lọc.</p> : parents.map((task) => {
     const children = tasks.filter((item) => item.parent_id === task.id).sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
     const expanded = expandedId === task.id;
     const doneCount = children.filter((child) => child.status === "done").length;
