@@ -27,21 +27,9 @@ export default function DateTimeField({ value, onChange, compact = false }: Date
     onChange(`${dateValue || localDate(new Date())}T${time}`);
   }
 
-  function chooseOffset(days: number) {
-    const date = new Date();
-    date.setDate(date.getDate() + days);
-    onChange(`${localDate(date)}T${timeValue || "09:00"}`);
-  }
-
   return <div className="flex flex-wrap items-center gap-2">
     <label className={`flex items-center gap-1.5 ${controlClass}`} title="Chọn ngày"><CalendarDays size={15} className="shrink-0 text-slate-400" /><input type="date" value={dateValue || ""} onChange={(event) => chooseDate(event.target.value)} aria-label="Ngày" className="min-w-0 bg-transparent outline-none" /></label>
     <TimePicker compact={compact} value={timeValue} onChange={chooseTime} />
-    <div className="flex items-center gap-1">
-      <button type="button" onClick={() => chooseOffset(0)} className="rounded-lg px-2 py-1.5 text-[11px] font-medium text-indigo-700 hover:bg-indigo-50">Hôm nay</button>
-      <button type="button" onClick={() => chooseOffset(1)} className="rounded-lg px-2 py-1.5 text-[11px] font-medium text-indigo-700 hover:bg-indigo-50">Ngày mai</button>
-      <button type="button" onClick={() => chooseTime("09:00")} className="rounded-lg px-2 py-1.5 text-[11px] font-medium text-slate-500 hover:bg-slate-100">09:00</button>
-      <button type="button" onClick={() => chooseTime("13:00")} className="rounded-lg px-2 py-1.5 text-[11px] font-medium text-slate-500 hover:bg-slate-100">13:00</button>
-      {value && <button type="button" aria-label="Xóa thời gian" onClick={() => onChange("")} className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-500"><X size={14} /></button>}
-    </div>
+    {value && <button type="button" aria-label="Xóa thời gian" onClick={() => onChange("")} className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-500"><X size={14} /></button>}
   </div>;
 }

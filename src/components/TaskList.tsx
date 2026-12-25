@@ -9,6 +9,7 @@ interface TaskListProps {
   onToggle: (task: Task) => void | Promise<void>;
   onDelete: (id: number) => void | Promise<void>;
   onAddSubtask: (parentId: number, title: string) => void | Promise<void>;
+  onUpdateSubtask: (id: number, title: string) => void | Promise<void>;
   onReorderSubtasks: (parentId: number, ids: number[]) => void | Promise<void>;
 }
 
@@ -16,9 +17,11 @@ const priorityName: Record<Task["priority"], string> = { high: "Cao", medium: "V
 const priorityStyle: Record<Task["priority"], string> = { high: "bg-rose-50 text-rose-700 ring-rose-200", medium: "bg-amber-50 text-amber-700 ring-amber-200", low: "bg-teal-50 text-teal-700 ring-teal-200" };
 const localDateKey = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 
-export default function TaskList({ tasks, selectedDate, onToggle, onDelete, onAddSubtask, onReorderSubtasks }: TaskListProps) {
+export default function TaskList({ tasks, selectedDate, onToggle, onDelete, onAddSubtask, onUpdateSubtask, onReorderSubtasks }: TaskListProps) {
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const [draft, setDraft] = useState("");
+  const [editingSubtaskId, setEditingSubtaskId] = useState<number | null>(null);
+  const [editingSubtaskTitle, setEditingSubtaskTitle] = useState("");
   const [draggingId, setDraggingId] = useState<number | null>(null);
   const [overId, setOverId] = useState<number | null>(null);
   const pointerDrag = useRef<{ id: number; parentId: number; pointerId: number; startY: number; active: boolean; targetId: number | null; insertAfter: boolean } | null>(null);
@@ -44,6 +47,14 @@ export default function TaskList({ tasks, selectedDate, onToggle, onDelete, onAd
     if (!draft.trim()) return;
     await onAddSubtask(parentId, draft.trim());
     setDraft("");
+  }
+
+  async function saveSubtaskTitle(id: number) {
+    const nextTitle = editingSubtaskTitle.trim();
+    const currentTitle = tasks.find((task) => task.id === id)?.title;
+    if (nextTitle && nextTitle !== currentTitle) await onUpdateSubtask(id, nextTitle);
+    setEditingSubtaskId(null);
+    setEditingSubtaskTitle("");
   }
 
   function startPointerDrag(event: PointerEvent<HTMLSpanElement>, parentId: number, id: number) {
@@ -102,9 +113,9 @@ export default function TaskList({ tasks, selectedDate, onToggle, onDelete, onAd
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 shadow-sm">
       <span className="px-1 text-xs font-medium text-slate-500">{parents.length}/{allParents.length} task</span>
       <div className="flex flex-wrap items-center gap-2">
-        <label className="flex items-center gap-1.5 text-xs text-slate-500">Trạng thái<select aria-label="Lọc theo trạng thái" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as typeof statusFilter)} className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-700"><option value="all">Tất cả</option><option value="todo">Chưa xong</option><option value="done">Đã xong</option></select></label>
-        <label className="flex items-center gap-1.5 text-xs text-slate-500">Ưu tiên<select aria-label="Lọc theo mức ưu tiên" value={priorityFilter} onChange={(event) => setPriorityFilter(event.target.value as typeof priorityFilter)} className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-700"><option value="all">Tất cả</option><option value="high">Cao</option><option value="medium">Vừa</option><option value="low">Thấp</option></select></label>
-        <label className="flex items-center gap-1.5 text-xs text-slate-500">Sắp xếp<select aria-label="Sắp xếp task" value={sortBy} onChange={(event) => setSortBy(event.target.value as typeof sortBy)} className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-700"><option value="time">Theo thời gian</option><option value="priority">Ưu tiên cao trước</option><option value="status">Chưa xong trước</option></select></label>
+        <label className="flex items-center gap-1.5 text-xs text-slate-500">Trạng thái<select aria-label="Lọc theo trạng thái" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as typeof statusFilter)} className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700"><option value="all">Tất cả</option><option value="todo">Chưa xong</option><option value="done">Đã xong</option></select></label>
+        <label className="flex items-center gap-1.5 text-xs text-slate-500">Ưu tiên<select aria-label="Lọc theo mức ưu tiên" value={priorityFilter} onChange={(event) => setPriorityFilter(event.target.value as typeof priorityFilter)} className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700"><option value="all">Tất cả</option><option value="high">Cao</option><option value="medium">Vừa</option><option value="low">Thấp</option></select></label>
+        <label className="flex items-center gap-1.5 text-xs text-slate-500">Sắp xếp<select aria-label="Sắp xếp task" value={sortBy} onChange={(event) => setSortBy(event.target.value as typeof sortBy)} className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700"><option value="time">Theo thời gian</option><option value="priority">Ưu tiên cao trước</option><option value="status">Chưa xong trước</option></select></label>
       </div>
     </div>
     {parents.length === 0 ? <p className="rounded-xl border border-dashed border-slate-300 py-8 text-center text-sm text-slate-500">Không có task phù hợp với bộ lọc.</p> : groups.map((group) => <div key={group.key} className="space-y-2"><h3 className="px-1 pt-2 text-xs font-semibold uppercase tracking-wide text-slate-500">{group.label}<span className="ml-2 font-normal normal-case">{group.tasks.length}</span></h3>{group.tasks.map((task) => {
@@ -112,7 +123,7 @@ export default function TaskList({ tasks, selectedDate, onToggle, onDelete, onAd
     const expanded = expandedId === task.id;
     const doneCount = children.filter((child) => child.status === "done").length;
     return <div key={task.id} className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm transition hover:border-slate-300">
-      <div className="group flex items-center gap-3 px-3.5 py-3">
+      <div className="group flex items-center gap-2.5 px-3 py-2.5">
         <button aria-label={task.status === "done" ? "Đánh dấu chưa xong" : "Đánh dấu hoàn thành"} onClick={() => void onToggle(task)} className={`shrink-0 ${task.status === "done" ? "text-emerald-500" : "text-slate-300 hover:text-indigo-600"}`}>{task.status === "done" ? <span className="grid h-5 w-5 place-items-center rounded-full bg-emerald-500 text-white"><Check size={13} /></span> : <Circle size={21} />}</button>
         <button type="button" onClick={() => { setExpandedId(expanded ? null : task.id); setDraft(""); }} aria-expanded={expanded} className="min-w-0 flex-1 text-left">
           <p className={`truncate text-sm font-medium ${task.status === "done" ? "text-slate-400 line-through" : "text-slate-800"}`}>{task.title}</p>
@@ -124,16 +135,22 @@ export default function TaskList({ tasks, selectedDate, onToggle, onDelete, onAd
         <button aria-label="Xóa công việc" onClick={() => void onDelete(task.id)} className="rounded-lg p-2 text-slate-300 opacity-0 transition hover:bg-rose-50 hover:text-rose-500 group-hover:opacity-100"><Trash2 size={16} /></button>
       </div>
       {expanded && <div className="border-t border-slate-100 bg-slate-50/70 px-4 py-3 pl-12">
-        {children.length > 0 && <div className="mb-3 space-y-2">{children.map((child) => <SubtaskRow key={child.id} task={child} parentId={task.id} dragging={draggingId === child.id} highlighted={overId === child.id && draggingId !== child.id} onToggle={onToggle} onDelete={onDelete} onPointerDown={startPointerDrag} onPointerMove={movePointerDrag} onPointerUp={finishPointerDrag} onPointerCancel={cancelPointerDrag} />)}</div>}
+        {children.length > 0 && <div className="mb-3 space-y-2">{children.map((child) => <SubtaskRow key={child.id} task={child} parentId={task.id} editing={editingSubtaskId === child.id} editingTitle={editingSubtaskTitle} onStartEdit={() => { setEditingSubtaskId(child.id); setEditingSubtaskTitle(child.title); }} onTitleChange={setEditingSubtaskTitle} onSaveEdit={() => void saveSubtaskTitle(child.id)} onCancelEdit={() => { setEditingSubtaskId(null); setEditingSubtaskTitle(""); }} dragging={draggingId === child.id} highlighted={overId === child.id && draggingId !== child.id} onToggle={onToggle} onDelete={onDelete} onPointerDown={startPointerDrag} onPointerMove={movePointerDrag} onPointerUp={finishPointerDrag} onPointerCancel={cancelPointerDrag} />)}</div>}
         <form onSubmit={(event) => void submitSubtask(event, task.id)} className="flex gap-2"><input value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="Thêm task phụ..." aria-label={`Thêm task phụ cho ${task.title}`} className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100" /><button className="flex shrink-0 items-center gap-1.5 rounded-lg bg-indigo-700 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-800"><ListPlus size={15} />Thêm task phụ</button></form>
       </div>}
     </div>;
   })}</div>)}</section>;
 }
 
-function SubtaskRow({ task, parentId, dragging, highlighted, onToggle, onDelete, onPointerDown, onPointerMove, onPointerUp, onPointerCancel }: {
+function SubtaskRow({ task, parentId, editing, editingTitle, onStartEdit, onTitleChange, onSaveEdit, onCancelEdit, dragging, highlighted, onToggle, onDelete, onPointerDown, onPointerMove, onPointerUp, onPointerCancel }: {
   task: Task;
   parentId: number;
+  editing: boolean;
+  editingTitle: string;
+  onStartEdit: () => void;
+  onTitleChange: (value: string) => void;
+  onSaveEdit: () => void;
+  onCancelEdit: () => void;
   dragging: boolean;
   highlighted: boolean;
   onToggle: TaskListProps["onToggle"];
@@ -146,7 +163,7 @@ function SubtaskRow({ task, parentId, dragging, highlighted, onToggle, onDelete,
   return <div data-subtask-id={task.id} data-parent-id={parentId} className={`group/child flex select-none items-center gap-2 rounded-lg bg-white px-2 py-2 ring-1 transition ${highlighted ? "ring-2 ring-indigo-300" : "ring-slate-200/70"} ${dragging ? "opacity-40" : ""}`}>
     <span onPointerDown={(event) => onPointerDown(event, parentId, task.id)} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerCancel} className="shrink-0 cursor-grab touch-none text-slate-400 active:cursor-grabbing" aria-label="Kéo để sắp xếp task phụ" title="Nắm và kéo để sắp xếp"><GripVertical size={17} /></span>
     <button aria-label={task.status === "done" ? "Đánh dấu task phụ chưa xong" : "Hoàn thành task phụ"} onClick={() => void onToggle(task)} className={task.status === "done" ? "text-emerald-500" : "text-slate-300 hover:text-indigo-600"}>{task.status === "done" ? <span className="grid h-4 w-4 place-items-center rounded-full bg-emerald-500 text-white"><Check size={11} /></span> : <Circle size={17} />}</button>
-    <span className={`min-w-0 flex-1 truncate text-sm ${task.status === "done" ? "text-slate-400 line-through" : "text-slate-700"}`}>{task.title}</span>
+    {editing ? <input autoFocus value={editingTitle} onChange={(event) => onTitleChange(event.target.value)} onBlur={onSaveEdit} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); } else if (event.key === "Escape") { event.preventDefault(); onCancelEdit(); } }} aria-label="Đổi tên task phụ" className="min-w-0 flex-1 rounded border border-indigo-300 px-2 py-1 text-sm outline-none focus:ring-2 focus:ring-indigo-100" /> : <span role="button" tabIndex={0} title="Nhấn đúp để đổi tên" onDoubleClick={onStartEdit} onKeyDown={(event) => { if (event.key === "F2" || event.key === "Enter") { event.preventDefault(); onStartEdit(); } }} className={`min-w-0 flex-1 truncate text-sm ${task.status === "done" ? "text-slate-400 line-through" : "text-slate-700"}`}>{task.title}</span>}
     <button aria-label="Xóa task phụ" onClick={() => void onDelete(task.id)} className="rounded p-1 text-slate-300 opacity-0 hover:bg-rose-50 hover:text-rose-500 group-hover/child:opacity-100"><Trash2 size={14} /></button>
   </div>;
 }
